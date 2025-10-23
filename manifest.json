@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "Job Quest",
+  "version": "1.0",
+  "description": "Earn XP and streaks by applying to jobs!",
+  "permissions": ["storage", "activeTab", "scripting"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Job Quest"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "*://*.linkedin.com/*",
+        "*://*.upwork.com/*",
+        "*://*.indeed.com/*",
+        "*://*.arc.dev/*"
+      ],
+      "js": ["content.js"]
+    }
+  ]
+}
