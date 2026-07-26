@@ -1,5 +1,5 @@
-// ===== Job Quest — Content Script v2 =====
-// Отслеживает реальные клики на кнопки "Откликнуться"
+// ===== Job Quest — Content Script =====
+// Отслеживает реальные клики на кнопки «Откликнуться» / «Apply».
 
 const APPLY_KEYWORDS = [
   'apply',
@@ -8,60 +8,79 @@ const APPLY_KEYWORDS = [
   'apply now',
   'apply on arc',
   'submit profile',
-  'join via arc'
+  'join via arc',
 ];
 
-// Ограничиваем частоту, чтобы не считать двойные клики
-let lastClickTime = 0;
+// Слова, которые указывают на НЕ-отклик (фильтры, поиск и т.п.).
+const NEGATIVE_KEYWORDS = ['filter', 'search', 'фильтр', 'поиск', 'save', 'сохранить'];
 
-// Проверяем, действительно ли это кнопка отклика
+// Хосты берём из общего config.js (globalThis.JQ_APPLY_HOSTS).
+const APPLY_HOSTS = globalThis.JQ_APPLY_HOSTS || [];
+
+// Троттлинг применяем ТОЛЬКО после засчитанного отклика, а не на каждый клик.
+let lastApplyTime = 0;
+const APPLY_COOLDOWN_MS = 1500;
+
+// Разрешаем открывать/хранить только обычные веб-ссылки.
+function safeHttpUrl(url) {
+  try {
+    const u = new URL(url);
+    return u.protocol === 'https:' || u.protocol === 'http:' ? u.href : '';
+  } catch {
+    return '';
+  }
+}
+
+// Best-effort извлечение названия вакансии/компании со страницы.
+function extractJobInfo() {
+  const h1 = document.querySelector('h1');
+  const h1Text = h1 && h1.innerText ? h1.innerText.trim() : '';
+
+  let title = (document.title || '').trim();
+  // Убираем хвост с названием сайта: "Role - Company | LinkedIn"
+  title = title.replace(/\s*[|\-–—]\s*(LinkedIn|Indeed|Upwork|Arc\.dev|Arc)\s*$/i, '').trim();
+
+  const best = (h1Text && h1Text.length <= 120 ? h1Text : title) || 'Application';
+  return { title: best.slice(0, 120), url: safeHttpUrl(location.href) };
+}
+
 function isRealApplyButton(element) {
   if (!element) return false;
   const tag = element.tagName.toLowerCase();
   if (tag !== 'button' && tag !== 'a') return false;
 
-  const text = element.innerText?.trim().toLowerCase() || '';
-  if (!text) return false;
+  const text = (element.innerText || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  if (!text || text.length > 40) return false; // очень длинный текст — вряд ли кнопка отклика
 
-  // точное или почти точное совпадение
-  return APPLY_KEYWORDS.some(keyword => {
-    const cleanText = text.replace(/\s+/g, ' ');
-    return cleanText === keyword || cleanText.includes(` ${keyword}`) || cleanText.startsWith(keyword);
-  });
+  if (NEGATIVE_KEYWORDS.some((neg) => text.includes(neg))) return false;
+
+  return APPLY_KEYWORDS.some(
+    (keyword) =>
+      text === keyword || text.startsWith(keyword + ' ') || text.includes(' ' + keyword)
+  );
 }
 
-// Универсальный обработчик кликов
-document.addEventListener('click', e => {
-  const now = Date.now();
-  if (now - lastClickTime < 800) return; // защита от повторов
-  lastClickTime = now;
+document.addEventListener(
+  'click',
+  (e) => {
+    // Считаем только настоящие пользовательские клики — защита от накрутки XP
+    // синтетическими событиями со страницы (dispatchEvent).
+    if (!e.isTrusted) return;
 
-  // Ищем ближайшую кнопку/ссылку
-  const button = e.target.closest('button, a');
-  if (!button) return;
+    const button = e.target.closest('button, a');
+    if (!button || !isRealApplyButton(button)) return;
 
-  // Проверяем, что это именно кнопка отклика
-  if (isRealApplyButton(button)) {
-    // Проверка домена — только рабочие сайты
+    const now = Date.now();
+    if (now - lastApplyTime < APPLY_COOLDOWN_MS) return; // защита от дабл-кликов
+    lastApplyTime = now;
+
     const host = location.hostname;
-    if (['linkedin.com', 'upwork.com', 'indeed.com', 'arc.dev'].some(d => host.includes(d))) {
-      console.log('[Job Quest] Apply click detected on', host);
-      chrome.runtime.sendMessage({ type: 'APPLY_CLICKED', host });
+    if (APPLY_HOSTS.some((d) => host.includes(d))) {
+      const job = extractJobInfo();
+      chrome.runtime
+        .sendMessage({ type: 'APPLY_CLICKED', host, title: job.title, url: job.url })
+        .catch(() => {});
     }
-  }
-});
-
-// Для поддержки динамически подгружаемых кнопок (React, SPA)
-const observer = new MutationObserver(mutations => {
-  for (const m of mutations) {
-    for (const node of m.addedNodes) {
-      if (node.nodeType === 1 && (node.tagName === 'BUTTON' || node.tagName === 'A')) {
-        const text = node.innerText?.trim().toLowerCase() || '';
-        if (isRealApplyButton(node)) {
-          console.log('[Job Quest] Found new apply button:', text);
-        }
-      }
-    }
-  }
-});
-observer.observe(document.body, { childList: true, subtree: true });
+  },
+  true // capture: ловим клик даже если SPA останавливает всплытие
+);

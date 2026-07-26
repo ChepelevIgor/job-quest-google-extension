@@ -1,15 +1,25 @@
 {
   "manifest_version": 3,
-  "name": "Job Quest",
-  "version": "1.0",
-  "description": "Earn XP and streaks by applying to jobs!",
-  "permissions": ["storage", "activeTab", "scripting"],
+  "name": "Job Quest — Gamify Your Job Search",
+  "version": "1.1",
+  "description": "Earn XP and build daily streaks every time you apply to a job. Make the job hunt fun and stay consistent.",
+  "permissions": ["storage"],
   "background": {
     "service_worker": "background.js"
   },
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Job Quest"
+    "default_title": "Job Quest",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
   },
   "content_scripts": [
     {
@@ -19,7 +29,8 @@
         "*://*.indeed.com/*",
         "*://*.arc.dev/*"
       ],
-      "js": ["content.js"]
+      "js": ["config.js", "content.js"],
+      "all_frames": true
     }
   ]
 }
